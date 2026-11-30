@@ -3,7 +3,7 @@
  * Plugin Name:  FGR Plugin-Übersicht MU
  * Description:  Zeigt immer das Menü "FGR Plugins" im Backend – auch wenn keine Plugins aktiv sind.
  *               Verwendet dieselben Funktionsnamen wie fgr-hide-login, damit kein doppeltes Menü entsteht.
- * Version:      1.9.8
+ * Version:      1.10.0
  * Author:       Freie Gestalterische Republik
  */
 
@@ -248,6 +248,7 @@ add_action( 'plugins_loaded', function (): void {
         'fgr-duplicate-post'  => 'fgr-duplicate-post/fgr-duplicate-post.php',
         'fgr-2fa'             => 'fgr-2fa/fgr-2fa.php',
         'fgr-password-protect' => 'fgr-password-protect/fgr-password-protect.php',
+        'fgr-antispam'        => 'fgr-antispam/fgr-antispam.php',
     ];
 
     $active_plugins = (array) get_option( 'active_plugins', [] );
@@ -417,6 +418,13 @@ if ( ! function_exists( 'fgr_register_admin_menu' ) ) {
                 'name' => 'FGR Matomo Stats',
                 'desc' => 'Matomo-Statistiken dieser Seite im Backend anzeigen (nur mit FGR-Matomo)',
                 'page' => 'fgr-matomo-stats',
+            ],
+            [
+                'slug' => 'fgr-antispam',
+                'file' => 'fgr-antispam/fgr-antispam.php',
+                'name' => 'FGR Antispam',
+                'desc' => 'Spam-Schutz für Contact Form 7, komplett lokal ohne externe Dienste',
+                'page' => 'fgr-antispam',
             ],
         ];
         ?>
