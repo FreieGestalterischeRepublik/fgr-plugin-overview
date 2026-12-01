@@ -3,7 +3,7 @@
  * Plugin Name:  FGR Plugin-Übersicht MU
  * Description:  Zeigt immer das Menü "FGR Plugins" im Backend – auch wenn keine Plugins aktiv sind.
  *               Verwendet dieselben Funktionsnamen wie fgr-hide-login, damit kein doppeltes Menü entsteht.
- * Version:      1.10.1
+ * Version:      1.11.1
  * Author:       Freie Gestalterische Republik
  */
 
@@ -663,4 +663,201 @@ if ( ! function_exists( 'fgr_register_admin_menu' ) ) {
 
         wp_send_json_success( [ 'message' => 'Plugin erfolgreich installiert.' ] );
     }
+}
+
+// ── Werbehinweis: Wartungspaket der FGR ──────────────────────────────────────
+//
+// Für Administratoren, Redakteure und Shop-Manager ohne @fgr.design-Adresse, auf Dashboard, Aktualisierungen,
+// Plugins, Beiträge, Seiten und Mediathek (Listen). Standardmäßig AN (ab 1.11.1). Pro Seite steuerbar über die Option fgr_promo_wartung
+//   'on' oder fehlt = für alle passenden Benutzer
+//   'off'     = auf dieser Seite aus
+//   'preview' = Vorschau, zusätzlich auch für @fgr.design-Benutzer (zum Ansehen auf fgr.design)
+// Antworten werden je Benutzer gespeichert (User-Meta fgr_promo_wartung). „Ja, haben wir schon“ blendet den Hinweis
+// dauerhaft aus – bis FGR_PROMO_CAMPAIGN geändert wird, dann fragt er alle wieder.
+
+if ( ! defined( 'FGR_PROMO_CAMPAIGN' ) ) {
+    define( 'FGR_PROMO_CAMPAIGN', 'wartung-2026-12' );
+}
+
+if ( ! function_exists( 'fgr_promo_mode' ) ) {
+
+    /** 'off' | 'on' | 'preview' */
+    function fgr_promo_mode(): string {
+        $mode = (string) get_option( 'fgr_promo_wartung', 'on' );
+        return in_array( $mode, [ 'off', 'preview' ], true ) ? $mode : 'on';
+    }
+
+    function fgr_promo_is_fgr_user( ?WP_User $user = null ): bool {
+        $user = $user ?: wp_get_current_user();
+        return $user && $user->exists() && '@fgr.design' === strtolower( substr( (string) $user->user_email, -11 ) );
+    }
+
+    /** Soll der Hinweis diesem Benutzer jetzt gezeigt werden? */
+    function fgr_promo_should_show(): bool {
+        $mode = fgr_promo_mode();
+        if ( 'off' === $mode || ! is_user_logged_in() ) {
+            return false;
+        }
+        if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'edit_others_posts' ) && ! current_user_can( 'manage_woocommerce' ) ) {
+            return false; // nur Admins, Redakteure, Shop-Manager
+        }
+        if ( fgr_promo_is_fgr_user() && 'preview' !== $mode ) {
+            return false;
+        }
+        $state = (array) get_user_meta( get_current_user_id(), 'fgr_promo_wartung', true );
+        if ( ( $state['campaign'] ?? '' ) !== FGR_PROMO_CAMPAIGN ) {
+            return true; // noch nie geantwortet oder neue Kampagne
+        }
+        if ( 'has' === ( $state['answer'] ?? '' ) ) {
+            return false;
+        }
+        return time() >= (int) ( $state['until'] ?? 0 );
+    }
+
+    /** Antworten: has = haben wir schon, consult = beraten lassen, later = später, no = nicht schützen */
+    function fgr_promo_answers(): array {
+        return [
+            'has'     => 0,                    // dauerhaft (für diese Kampagne)
+            'consult' => 14 * DAY_IN_SECONDS,
+            'later'   => 30 * DAY_IN_SECONDS,
+            'no'      => 90 * DAY_IN_SECONDS,
+        ];
+    }
+
+    add_action( 'admin_notices', function (): void {
+        $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+        if ( ! $screen || ! in_array( $screen->id, [ 'dashboard', 'update-core', 'plugins', 'edit-post', 'edit-page', 'upload' ], true ) || ! fgr_promo_should_show() ) {
+            return;
+        }
+        // Matomo-Kampagne: Name = Kampagne, Stichwort = Seite · Link (ohne Erweiterung „Marketing Campaigns
+        // Reporting“ wertet Matomo nur Name und Stichwort aus). Keine Benutzerdaten in der Adresse.
+        $host  = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+        $link  = function ( string $content ) use ( $host ): string {
+            return add_query_arg( [
+                'mtm_campaign' => FGR_PROMO_CAMPAIGN,
+                'mtm_kwd'      => $host . ' · ' . $content,
+                'mtm_source'   => $host,
+                'mtm_medium'   => 'wp-backend',
+                'mtm_content'  => $content,
+            ], 'https://fgr.design/webseite-wartung-support/' );
+        };
+        $nonce = wp_create_nonce( 'fgr_promo' );
+        // Anzeigen zählen, bis der Benutzer antwortet (danach beginnt die Zählung neu)
+        $views = (array) get_user_meta( get_current_user_id(), 'fgr_promo_views', true );
+        if ( ( $views['campaign'] ?? '' ) !== FGR_PROMO_CAMPAIGN ) {
+            $views = [ 'campaign' => FGR_PROMO_CAMPAIGN, 'n' => 0, 'first' => time() ];
+        }
+        $views['n']    = (int) ( $views['n'] ?? 0 ) + 1;
+        $views['last'] = time();
+        update_user_meta( get_current_user_id(), 'fgr_promo_views', $views );
+        ?>
+        <div class="notice fgr-promo" id="fgr-promo" style="border:0;border-left:6px solid #5c1bdb;background:#fff;padding:18px 22px;box-shadow:0 1px 3px rgba(0,0,0,.08)">
+            <p style="margin:0 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#5c1bdb;font-weight:600">FGR/Freie Gestalterische Republik · Wartung & Support</p>
+            <h2 style="margin:0 0 8px;font-size:20px;line-height:1.3">KI findet Sicherheitslücken – leider nicht nur für die Guten.</h2>
+            <p style="margin:0 0 6px;max-width:820px;font-size:14px">Angreifer durchsuchen WordPress-Seiten inzwischen automatisch mit KI nach Schwachstellen – schnell, gründlich und rund um die Uhr. Regelmäßige Updates, tägliche Backups und ein wachsames Auge sind deshalb wichtiger denn je.</p>
+            <p style="margin:0 0 14px;font-size:14px"><strong>Ist eure Webseite schon im <a href="<?php echo esc_url( $link( 'textlink' ) ); ?>" target="_blank" rel="noopener" data-fgr-promo="consult" style="color:#5c1bdb">Wartungspaket der FGR</a>?</strong> <span style="color:#50575e">Ab 59 €/Monat, monatlich kündbar.</span></p>
+            <p style="margin:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                <a href="<?php echo esc_url( $link( 'button' ) ); ?>" target="_blank" rel="noopener" data-fgr-promo="consult" class="button button-hero" style="background:#ffff6b;border-color:#e6e65a;color:#1d2327;font-weight:600;font-size:14px;min-height:40px;line-height:38px;padding:0 18px">Nein, noch nicht – kostenlos beraten lassen</a>
+                <button type="button" class="button" data-fgr-promo="has" style="min-height:40px">Ja, haben wir schon</button>
+                <button type="button" class="button" data-fgr-promo="later" style="min-height:40px">Vielleicht später</button>
+            </p>
+            <p style="margin:12px 0 0"><a href="#" data-fgr-promo="no" style="color:#8c8f94;font-size:12px;text-decoration:underline">Nein danke – unsere Webseite muss nicht geschützt werden 🙈</a></p>
+        </div>
+        <script>
+        ( function () {
+            var box = document.getElementById( 'fgr-promo' );
+            if ( ! box ) { return; }
+            box.querySelectorAll( '[data-fgr-promo]' ).forEach( function ( el ) {
+                el.addEventListener( 'click', function ( e ) {
+                    var answer = el.getAttribute( 'data-fgr-promo' );
+                    if ( el.tagName !== 'A' || answer === 'no' ) { e.preventDefault(); } // Links zur Produktseite öffnen sich trotzdem
+                    var body = new URLSearchParams( { action: 'fgr_promo_answer', answer: answer, _ajax_nonce: <?php echo wp_json_encode( $nonce ); ?> } );
+                    fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', body: body } ).catch( function () {} );
+                    box.style.transition = 'opacity .3s'; box.style.opacity = '0';
+                    setTimeout( function () { box.remove(); }, 300 );
+                } );
+            } );
+        } )();
+        </script>
+        <?php
+    } );
+
+    add_action( 'wp_ajax_fgr_promo_answer', function (): void {
+        check_ajax_referer( 'fgr_promo' );
+        $answers = fgr_promo_answers();
+        $answer  = sanitize_key( $_POST['answer'] ?? '' );
+        if ( ! isset( $answers[ $answer ] ) || ! is_user_logged_in() ) {
+            wp_send_json_error( null, 400 );
+        }
+        update_user_meta( get_current_user_id(), 'fgr_promo_wartung', [
+            'campaign' => FGR_PROMO_CAMPAIGN,
+            'answer'   => $answer,
+            'at'       => time(),
+            'until'    => $answers[ $answer ] ? time() + $answers[ $answer ] : 0,
+        ] );
+        // Statistik je Seite und Kampagne: Zähler je Antwort und Verlauf je Benutzer (Anzeigen bis zur Antwort)
+        $views = (array) get_user_meta( get_current_user_id(), 'fgr_promo_views', true );
+        $shown = ( $views['campaign'] ?? '' ) === FGR_PROMO_CAMPAIGN ? (int) ( $views['n'] ?? 0 ) : 0;
+        delete_user_meta( get_current_user_id(), 'fgr_promo_views' );
+        $stats = (array) get_option( 'fgr_promo_stats', [] );
+        $stats[ FGR_PROMO_CAMPAIGN ][ $answer ] = (int) ( $stats[ FGR_PROMO_CAMPAIGN ][ $answer ] ?? 0 ) + 1;
+        $log   = (array) ( $stats[ FGR_PROMO_CAMPAIGN ]['log'] ?? [] );
+        $log[] = [ 'user' => get_current_user_id(), 'answer' => $answer, 'views' => $shown, 'at' => time() ];
+        $stats[ FGR_PROMO_CAMPAIGN ]['log'] = array_slice( $log, -200 );
+        update_option( 'fgr_promo_stats', $stats, false );
+        wp_send_json_success();
+    } );
+
+    // Für FGR auf der Übersichtsseite: Status, Statistik, eigene Auswahl zurücksetzen (zum Testen)
+    add_action( 'admin_notices', function (): void {
+        $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+        if ( ! $screen || 'toplevel_page_fgr-plugins' !== $screen->id || ! fgr_promo_is_fgr_user() || 'off' === fgr_promo_mode() ) {
+            return;
+        }
+        if ( isset( $_GET['fgr_promo_reset'] ) && check_admin_referer( 'fgr_promo_reset' ) ) {
+            delete_user_meta( get_current_user_id(), 'fgr_promo_wartung' );
+            delete_user_meta( get_current_user_id(), 'fgr_promo_views' );
+            echo '<div class="notice notice-success is-dismissible"><p>Deine Auswahl zum Werbehinweis ist zurückgesetzt – er erscheint wieder auf Dashboard, Aktualisierungen, Plugins, Beiträgen, Seiten und Mediathek.</p></div>';
+        }
+        $state = (array) get_user_meta( get_current_user_id(), 'fgr_promo_wartung', true );
+        $stats = (array) ( get_option( 'fgr_promo_stats', [] )[ FGR_PROMO_CAMPAIGN ] ?? [] );
+        $label = [ 'has' => 'haben wir schon', 'consult' => 'beraten lassen', 'later' => 'später', 'no' => 'nicht schützen' ];
+        $parts = [];
+        foreach ( $label as $k => $l ) {
+            $parts[] = $l . ': ' . (int) ( $stats[ $k ] ?? 0 );
+        }
+        $mine = ( $state['campaign'] ?? '' ) === FGR_PROMO_CAMPAIGN ? ( $label[ $state['answer'] ] ?? '–' ) : 'noch keine';
+        $url  = wp_nonce_url( admin_url( 'admin.php?page=fgr-plugins&fgr_promo_reset=1' ), 'fgr_promo_reset' );
+        echo '<div class="notice notice-info"><p><strong>Werbehinweis Wartungspaket</strong> (' . ( 'preview' === fgr_promo_mode() ? 'Vorschau – auch für @fgr.design sichtbar' : 'aktiv' ) . ', Kampagne ' . esc_html( FGR_PROMO_CAMPAIGN ) . ')<br>'
+            . 'Antworten auf dieser Seite – ' . esc_html( implode( ' · ', $parts ) ) . '<br>'
+            . 'Deine Antwort: ' . esc_html( $mine ) . ' · <a href="' . esc_url( $url ) . '">meine Auswahl zurücksetzen</a></p>';
+
+        // Je Benutzer: wie oft angezeigt, bevor geantwortet wurde – und wer noch gar nicht geantwortet hat
+        $name = function ( int $id ): string {
+            $u = get_userdata( $id );
+            return $u ? $u->display_name . ' (' . $u->user_login . ')' : 'gelöschter Benutzer #' . $id;
+        };
+        $rows = [];
+        foreach ( array_reverse( (array) ( $stats['log'] ?? [] ) ) as $e ) {
+            $rows[] = [ $name( (int) $e['user'] ), (int) $e['views'], $label[ $e['answer'] ] ?? $e['answer'], (int) $e['at'] ];
+        }
+        $open = get_users( [ 'meta_key' => 'fgr_promo_views', 'fields' => [ 'ID' ], 'number' => 200 ] );
+        foreach ( $open as $u ) {
+            $v = (array) get_user_meta( (int) $u->ID, 'fgr_promo_views', true );
+            if ( ( $v['campaign'] ?? '' ) === FGR_PROMO_CAMPAIGN && (int) ( $v['n'] ?? 0 ) > 0 ) {
+                $rows[] = [ $name( (int) $u->ID ), (int) $v['n'], 'noch keine Antwort', (int) ( $v['last'] ?? 0 ) ];
+            }
+        }
+        if ( $rows ) {
+            $answered = array_filter( (array) ( $stats['log'] ?? [] ), fn( $e ) => (int) $e['views'] > 0 );
+            $avg      = $answered ? array_sum( array_column( $answered, 'views' ) ) / count( $answered ) : 0;
+            echo '<details style="margin:0 0 10px"><summary style="cursor:pointer">Anzeigen je Benutzer' . ( $avg ? ' – im Schnitt ' . esc_html( number_format_i18n( $avg, 1 ) ) . '× angezeigt bis zur Antwort' : '' ) . '</summary>'
+                . '<table class="widefat striped" style="margin-top:8px;max-width:820px"><thead><tr><th>Benutzer</th><th>Anzeigen bis zur Antwort</th><th>Antwort</th><th>Datum</th></tr></thead><tbody>';
+            foreach ( $rows as [ $who, $n, $ans, $at ] ) {
+                echo '<tr><td>' . esc_html( $who ) . '</td><td>' . (int) $n . '</td><td>' . esc_html( $ans ) . '</td><td>' . esc_html( $at ? wp_date( 'd.m.Y H:i', $at ) : '–' ) . '</td></tr>';
+            }
+            echo '</tbody></table><p class="description">Eine Anzeige = ein Seitenaufruf mit Hinweis (Dashboard, Aktualisierungen, Plugins, Beiträge, Seiten, Mediathek). Nach einer Antwort mit Pause beginnt die Zählung neu. Zahlen gibt es erst ab dieser Version.</p></details>';
+        }
+        echo '</div>';
+    } );
 }
