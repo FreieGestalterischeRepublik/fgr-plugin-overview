@@ -3,7 +3,7 @@
  * Plugin Name:  FGR Plugin-Übersicht MU
  * Description:  Zeigt immer das Menü "FGR Plugins" im Backend – auch wenn keine Plugins aktiv sind.
  *               Verwendet dieselben Funktionsnamen wie fgr-hide-login, damit kein doppeltes Menü entsteht.
- * Version:      1.11.1
+ * Version:      1.11.2
  * Author:       Freie Gestalterische Republik
  */
 
@@ -423,7 +423,7 @@ if ( ! function_exists( 'fgr_register_admin_menu' ) ) {
                 'slug' => 'fgr-antispam',
                 'file' => 'fgr-antispam/fgr-antispam.php',
                 'name' => 'FGR Antispam',
-                'desc' => 'Spam-Schutz für Contact Form 7, komplett lokal ohne externe Dienste',
+                'desc' => 'Spam-Schutz für Contact Form 7 und Blog-Kommentare, komplett lokal ohne externe Dienste',
                 'page' => 'fgr-antispam',
             ],
         ];
